@@ -17,7 +17,7 @@ PluginMain {
     property int sleepRemainingSec: 0
     property bool sleepPaused: false
     property int masterBri: 100
-    property bool _masterBriTouched: false
+    property bool _masterBriInitialized: false
 
     // Merged state map keyed by normalized host/ip
     // Each entry: { ip, name, infoName, customName, source: "manual"|"mdns", online, wsConnected, on, bri, lastBri, failCount, rgb: [r,g,b], hue, presetId, presets: [{id, name}], presetsLoaded }
@@ -399,7 +399,9 @@ PluginMain {
             hue: rgbToHue(rgb[0], rgb[1], rgb[2], current.hue),
             presetId: presetId
         });
-        if (!_masterBriTouched && on && briPct > 0) {
+        // Initialize master slider once from real state; never let a single lamp update hijack it afterwards
+        if (!_masterBriInitialized && on && briPct > 0) {
+            _masterBriInitialized = true;
             masterBri = briPct;
         }
     }
@@ -582,7 +584,7 @@ PluginMain {
 
     function setAllBrightness(pct) {
         const clamped = Math.max(1, Math.min(100, Math.round(pct)));
-        _masterBriTouched = true;
+        _masterBriInitialized = true;
         masterBri = clamped;
         const wledBri = Math.max(1, Math.round((clamped / 100) * 255));
         for (const lamp of lamps) {
@@ -596,7 +598,7 @@ PluginMain {
         if (!src) return;
         const bri = src.bri > 0 ? src.bri : (src.lastBri > 0 ? src.lastBri : 100);
         const wledBri = Math.max(1, Math.round((bri / 100) * 255));
-        _masterBriTouched = true;
+        _masterBriInitialized = true;
         masterBri = bri;
         for (const lamp of lamps) {
             if (lamp.ip === sourceIp) continue;
@@ -687,7 +689,7 @@ PluginMain {
         const step = delta > 0 ? scrollStep : -scrollStep;
         const targets = lamps.filter(l => l.online && l.on);
         if (targets.length === 0) return;
-        _masterBriTouched = true;
+        _masterBriInitialized = true;
         masterBri = Math.max(1, Math.min(100, masterBri + step));
         for (const lamp of targets) {
             const next = Math.max(1, Math.min(100, lamp.bri + step));
