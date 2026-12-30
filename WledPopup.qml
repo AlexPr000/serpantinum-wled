@@ -162,11 +162,12 @@ Popup {
                                 root.showAddForm = false;
                             }
                         }
+                        Keys.onEscapePressed: root.showAddForm = false
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: ipInput.text === ""
-                            text: "192.168.1.50:Лента"
+                            text: root.plugin ? root.plugin.t("input_placeholder", "192.168.1.50:Strip") : "192.168.1.50:Strip"
                             font.pixelSize: Math.round(11 * root.sf)
                             color: root.plugin ? root.plugin.theme.overlay1 : "#7b8275"
                         }
@@ -181,7 +182,7 @@ Popup {
 
                     PluginText {
                         anchors.centerIn: parent
-                        text: "Ок"
+                        text: root.plugin ? root.plugin.t("ok", "OK") : "OK"
                         font.pixelSize: Math.round(12 * root.sf)
                         font.bold: true
                         color: root.plugin ? root.plugin.theme.crust : "#1a1d18"
@@ -258,7 +259,7 @@ Popup {
                     id: permText
                     anchors.fill: parent
                     anchors.margins: Math.round(7 * root.sf)
-                    text: "Включи разрешение «network» в настройках плагина, чтобы обращаться к лампам WLED."
+                    text: root.plugin ? root.plugin.t("network_needed", "Enable the \"network\" permission in plugin settings to reach WLED lamps.") : "Enable network permission"
                     font.pixelSize: Math.round(11 * root.sf)
                     wrapMode: Text.Wrap
                     color: root.plugin ? root.plugin.theme.text : "#eef1ea"
@@ -310,7 +311,9 @@ Popup {
                     PluginText {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
-                        text: root.main && root.main.discovering ? "Ищу лампы WLED в сети…" : "Лампы не найдены"
+                        text: root.main && root.main.discovering
+                            ? (root.plugin ? root.plugin.t("searching", "Searching for WLED lamps…") : "Searching…")
+                            : (root.plugin ? root.plugin.t("no_lamps", "No WLED lamps found") : "No WLED lamps found")
                         font.pixelSize: Math.round(13 * root.sf)
                         font.bold: true
                         color: root.plugin ? root.plugin.theme.text : "#eef1ea"
@@ -319,22 +322,26 @@ Popup {
                     PluginText {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
-                        text: "Нажми «+» сверху, чтобы добавить IP, или запусти поиск по mDNS."
+                        text: root.main && root.main.lastError !== ""
+                            ? root.main.lastError
+                            : (root.plugin ? root.plugin.t("no_lamps_hint", "Press \"+\" above to add an IP, or run mDNS discovery.") : "Press \"+\" to add an IP.")
                         font.pixelSize: Math.round(11 * root.sf)
                         wrapMode: Text.Wrap
-                        color: root.plugin ? root.plugin.theme.subtext0 : "#9ca396"
+                        color: root.main && root.main.lastError !== ""
+                            ? (root.plugin ? root.plugin.theme.peach : "#fab387")
+                            : (root.plugin ? root.plugin.theme.subtext0 : "#9ca396")
                     }
 
                     Rectangle {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredHeight: Math.round(28 * root.sf)
-                        Layout.preferredWidth: Math.round(124 * root.sf)
+                        Layout.preferredWidth: Math.round(132 * root.sf)
                         radius: Math.round(8 * root.sf)
                         color: root.plugin ? root.plugin.theme.mauve : "#c7d97e"
 
                         PluginText {
                             anchors.centerIn: parent
-                            text: "Найти в сети"
+                            text: root.plugin ? root.plugin.t("discover", "Find on network") : "Find on network"
                             font.pixelSize: Math.round(12 * root.sf)
                             font.bold: true
                             color: root.plugin ? root.plugin.theme.crust : "#1a1d18"
@@ -346,6 +353,22 @@ Popup {
                             onClicked: if (root.main) root.main.discoverMdns()
                         }
                     }
+                }
+            }
+
+            // Restore hidden mDNS lamps link when any are hidden
+            PluginText {
+                visible: root.main !== null && root.main.hiddenIps.length > 0
+                Layout.alignment: Qt.AlignHCenter
+                text: (root.plugin ? root.plugin.t("restore_hidden", "Show hidden ({n})") : "Show hidden ({n})")
+                    .replace("{n}", String(root.main ? root.main.hiddenIps.length : 0))
+                font.pixelSize: Math.round(10 * root.sf)
+                color: root.plugin ? root.plugin.theme.subtext0 : "#9ca396"
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: if (root.main) root.main.restoreHiddenLamps()
                 }
             }
 

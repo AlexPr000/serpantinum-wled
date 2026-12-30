@@ -31,10 +31,12 @@ Rectangle {
     implicitHeight: innerCol.implicitHeight + Math.round(14 * sf)
     radius: Math.round(12 * sf)
     color: cardBg
+    opacity: lamp && !lamp.online ? 0.65 : 1.0
     border.width: 1
     border.color: borderCol
 
     Behavior on border.color { ColorAnimation { duration: 130 } }
+    Behavior on opacity { NumberAnimation { duration: 160 } }
 
     ColumnLayout {
         id: innerCol
@@ -227,16 +229,18 @@ Rectangle {
                 }
             }
 
-            // Subtle row when no presets exist on lamp + quick remove for manual lamps
+            // Footer row: IP / no presets + Apply to all + Hide/Remove
             RowLayout {
                 Layout.fillWidth: true
-                spacing: Math.round(6 * root.sf)
+                spacing: Math.round(8 * root.sf)
 
                 PluginText {
                     Layout.fillWidth: true
                     text: {
                         if (!root.lamp) return "";
-                        if (root.lamp.presetsLoaded && root.lamp.presets.length === 0) return root.lamp.ip + " · нет пресетов";
+                        if (root.lamp.presetsLoaded && root.lamp.presets.length === 0) {
+                            return root.lamp.ip + " · " + (root.plugin ? root.plugin.t("no_presets", "no presets") : "no presets");
+                        }
                         return root.lamp.ip;
                     }
                     font.pixelSize: Math.round(10 * root.sf)
@@ -245,8 +249,25 @@ Rectangle {
                 }
 
                 PluginText {
-                    visible: root.lamp !== null && root.lamp.source === "manual"
-                    text: "Удалить"
+                    visible: root.main !== null && root.main.lamps.length > 1 && root.lamp !== null && root.lamp.online
+                    text: root.plugin ? root.plugin.t("sync_all", "Apply to all") : "Apply to all"
+                    font.pixelSize: Math.round(10 * root.sf)
+                    color: root.accent
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (root.main && root.lamp) root.main.syncFromLamp(root.lamp.ip);
+                        }
+                    }
+                }
+
+                PluginText {
+                    visible: root.lamp !== null
+                    text: root.lamp && root.lamp.source === "manual"
+                        ? (root.plugin ? root.plugin.t("remove", "Remove") : "Remove")
+                        : (root.plugin ? root.plugin.t("hide", "Hide") : "Hide")
                     font.pixelSize: Math.round(10 * root.sf)
                     color: root.plugin ? root.plugin.theme.red : "#e57373"
 

@@ -22,7 +22,7 @@ RowLayout {
     // Idle state: quick timer buttons
     PluginText {
         visible: root.sleepSec === 0
-        text: "Таймер:"
+        text: root.plugin ? root.plugin.t("timer", "Timer:") : "Timer:"
         font.pixelSize: Math.round(11 * root.sf)
         color: root.plugin ? root.plugin.theme.overlay1 : "#7b8275"
         Layout.alignment: Qt.AlignVCenter
@@ -40,7 +40,7 @@ RowLayout {
 
             PluginText {
                 anchors.centerIn: parent
-                text: modelData + "м"
+                text: (root.plugin ? root.plugin.t("min_unit", "{n}m") : "{n}m").replace("{n}", String(modelData))
                 font.pixelSize: Math.round(10 * root.sf)
                 color: root.plugin ? root.plugin.theme.subtext0 : "#b7beb0"
             }
@@ -101,7 +101,9 @@ RowLayout {
                 }
 
                 PluginText {
-                    text: root.paused ? "Пуск" : "Пауза"
+                    text: root.paused
+                        ? (root.plugin ? root.plugin.t("resume", "Resume") : "Resume")
+                        : (root.plugin ? root.plugin.t("pause", "Pause") : "Pause")
                     font.pixelSize: Math.round(10 * root.sf)
                     font.weight: Font.DemiBold
                     color: root.paused
@@ -135,7 +137,7 @@ RowLayout {
                 }
 
                 PluginText {
-                    text: "Сброс"
+                    text: root.plugin ? root.plugin.t("reset", "Reset") : "Reset"
                     font.pixelSize: Math.round(10 * root.sf)
                     font.weight: Font.DemiBold
                     color: root.plugin ? root.plugin.theme.red : "#f28b82"

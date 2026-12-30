@@ -14,8 +14,8 @@ Widget {
     readonly property var main: plugin ? plugin.main : null
     readonly property real sf: plugin ? plugin.s(1) : 1
     readonly property var previewLamps: [
-        { ip: "preview-1", name: "Лента", source: "manual", online: true, on: true, bri: 85, lastBri: 85, rgb: [199, 217, 126], hue: 72, presetId: -1, presets: [], presetsLoaded: true },
-        { ip: "preview-2", name: "Торшер", source: "manual", online: true, on: false, bri: 0, lastBri: 100, rgb: [255, 214, 150], hue: 38, presetId: -1, presets: [], presetsLoaded: true }
+        { ip: "preview-1", name: "Desk Strip", source: "manual", online: true, on: true, bri: 85, lastBri: 85, rgb: [199, 217, 126], hue: 72, presetId: -1, presets: [], presetsLoaded: true },
+        { ip: "preview-2", name: "Floor Lamp", source: "manual", online: true, on: false, bri: 0, lastBri: 100, rgb: [255, 214, 150], hue: 38, presetId: -1, presets: [], presetsLoaded: true }
     ]
     readonly property var displayLamps: previewMode ? previewLamps : (main ? main.lamps : [])
     readonly property bool displayAnyOn: previewMode ? true : (main ? main.anyOn : false)
@@ -134,7 +134,9 @@ Widget {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: root.main && root.main.discovering ? "Ищу лампы…" : "Нет ламп WLED. Добавь IP в настройках плагина."
+                    text: root.main && root.main.discovering
+                        ? (root.plugin ? root.plugin.t("searching", "Searching for WLED lamps…") : "Searching…")
+                        : (root.plugin ? root.plugin.t("no_lamps_widget", "No WLED lamps. Add an IP in the bar popup.") : "No WLED lamps.")
                     font.pixelSize: Math.round(11 * root.sf)
                     color: root.plugin ? root.plugin.theme.subtext0 : "#9ca396"
                 }

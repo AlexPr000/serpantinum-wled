@@ -61,12 +61,19 @@ Widget {
     readonly property int pct: previewMode ? 85 : (singleMode ? targetLamp.bri : (main ? main.avgBrightness : 0))
     readonly property int onCount: previewMode ? 2 : (main ? main.lamps.filter(l => l.online && l.on).length : 0)
     readonly property int totalCount: previewMode ? 3 : (main ? main.onlineCount : 0)
-    readonly property string badgeText: previewMode ? "WLED" : (singleMode ? targetLamp.name : "Все")
+    readonly property string badgeText: previewMode ? "WLED" : (singleMode ? targetLamp.name : (plugin ? plugin.t("all", "All") : "All"))
     readonly property string subText: {
-        if (previewMode) return "2/3 онлайн";
-        if (singleMode) return targetLamp.online ? (targetLamp.on ? "Включена" : "Выключена") : "Офлайн";
-        if (main && main.sleepRemainingSec > 0) return "Сон " + main.formatSleepTimer();
-        return onCount + "/" + totalCount + " онлайн";
+        if (previewMode) return (plugin ? plugin.t("online_count", "{on}/{total} online") : "{on}/{total} online").replace("{on}", "2").replace("{total}", "3");
+        if (singleMode) {
+            if (!targetLamp.online) return plugin ? plugin.t("offline", "Offline") : "Offline";
+            return targetLamp.on
+                ? (plugin ? plugin.t("lamp_on", "Turned on") : "Turned on")
+                : (plugin ? plugin.t("lamp_off", "Turned off") : "Turned off");
+        }
+        if (main && main.sleepRemainingSec > 0) return (plugin ? plugin.t("sleep_prefix", "Sleep ") : "Sleep ") + main.formatSleepTimer();
+        return (plugin ? plugin.t("online_count", "{on}/{total} online") : "{on}/{total} online")
+            .replace("{on}", String(onCount))
+            .replace("{total}", String(totalCount));
     }
 
     // System accent for active tile fill + real lamp color dot inside the badge
@@ -118,6 +125,12 @@ Widget {
     }
     Component.onDestruction: {
         if (!previewMode && main) main.faces--;
+    }
+
+    Connections {
+        target: root.plugin
+        ignoreUnknownSignals: true
+        function onSettingsChanged() { root._loadTarget(); }
     }
 
     // Semi-transparent native card underneath (matches ОЗУ/Темп/ЦП/Погода opacity)
@@ -252,7 +265,7 @@ Widget {
             Item { Layout.fillHeight: true }
 
             PluginText {
-                text: root.isOn ? root.pct + "%" : "Выкл"
+                text: root.isOn ? root.pct + "%" : (root.plugin ? root.plugin.t("off", "Off") : "Off")
                 font.pixelSize: Math.round(24 * root.sf)
                 font.bold: true
                 color: root.fgPrimary

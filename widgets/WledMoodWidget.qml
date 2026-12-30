@@ -36,12 +36,12 @@ Widget {
     }
 
     readonly property var quickColors: [
-        { name: "Тёплый",   rgb: [255, 200, 130], hex: "#ffc882" },
-        { name: "Белый",    rgb: [245, 245, 250], hex: "#f5f5fa" },
-        { name: "Янтарь",   rgb: [255, 140, 55],  hex: "#ff8c37" },
-        { name: "Лайм",     rgb: [199, 217, 126], hex: "#c7d97e" },
-        { name: "Циан",     rgb: [88, 213, 229],  hex: "#58d5e5" },
-        { name: "Неон",     rgb: [168, 125, 255], hex: "#a87dff" }
+        { rgb: [255, 200, 130], hex: "#ffc882" },
+        { rgb: [245, 245, 250], hex: "#f5f5fa" },
+        { rgb: [255, 140, 55],  hex: "#ff8c37" },
+        { rgb: [199, 217, 126], hex: "#c7d97e" },
+        { rgb: [88, 213, 229],  hex: "#58d5e5" },
+        { rgb: [168, 125, 255], hex: "#a87dff" }
     ]
 
     function applyColorAll(rgb) {
@@ -101,7 +101,7 @@ Widget {
                         spacing: Math.round(5 * root.sf)
 
                         PluginText {
-                            text: "Все лампы"
+                            text: root.plugin ? root.plugin.t("all_lamps", "All Lamps") : "All Lamps"
                             font.pixelSize: Math.round(13 * root.sf)
                             font.bold: true
                             color: root.anyOn
@@ -122,8 +122,11 @@ Widget {
 
                     PluginText {
                         text: root.anyOn
-                            ? root.pct + "% · " + root.onCount + "/" + root.totalCount + " вкл"
-                            : "Выкл"
+                            ? (root.plugin ? root.plugin.t("on_count", "{pct}% · {on}/{total} on") : "{pct}% · {on}/{total} on")
+                                .replace("{pct}", String(root.pct))
+                                .replace("{on}", String(root.onCount))
+                                .replace("{total}", String(root.totalCount))
+                            : (root.plugin ? root.plugin.t("off", "Off") : "Off")
                         font.pixelSize: Math.round(10 * root.sf)
                         color: root.plugin ? root.plugin.theme.overlay1 : "#7b8275"
                     }

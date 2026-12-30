@@ -290,7 +290,9 @@ PanelWindow {
                     }
 
                     PluginText {
-                        text: root.main && root.main.sleepPaused ? "Таймер на паузе" : "Таймер сна"
+                        text: root.main && root.main.sleepPaused
+                            ? (root.plugin ? root.plugin.t("timer_paused", "Timer paused") : "Timer paused")
+                            : (root.plugin ? root.plugin.t("sleep_timer", "Sleep timer") : "Sleep timer")
                         font.pixelSize: root.s(11)
                         color: root.plugin ? root.plugin.theme.subtext0 : "#9ca396"
                         Layout.fillWidth: true
@@ -310,7 +312,7 @@ PanelWindow {
                 PluginText {
                     visible: root.main === null || root.main.lamps.length === 0
                     Layout.fillWidth: true
-                    text: "Лампы не добавлены"
+                    text: root.plugin ? root.plugin.t("no_lamps_added", "No lamps added") : "No lamps added"
                     font.pixelSize: root.s(12)
                     color: root.plugin ? root.plugin.theme.subtext0 : "#9ca396"
                 }
@@ -351,8 +353,8 @@ PanelWindow {
 
                         PluginText {
                             text: {
-                                if (!lampLine.lamp || !lampLine.lamp.online) return "Офлайн";
-                                return lampLine.lamp.on ? lampLine.lamp.bri + "%" : "Выкл";
+                                if (!lampLine.lamp || !lampLine.lamp.online) return root.plugin ? root.plugin.t("offline", "Offline") : "Offline";
+                                return lampLine.lamp.on ? lampLine.lamp.bri + "%" : (root.plugin ? root.plugin.t("off", "Off") : "Off");
                             }
                             font.pixelSize: root.s(12)
                             font.bold: lampLine.lamp !== null && lampLine.lamp.online && lampLine.lamp.on
@@ -372,7 +374,7 @@ PanelWindow {
 
                 PluginText {
                     Layout.fillWidth: true
-                    text: "ЛКМ — панель · ПКМ — все · Скролл — яркость"
+                    text: root.plugin ? root.plugin.t("hint_bar", "LMB — panel · RMB — all · Scroll — brightness") : "LMB — panel · RMB — all · Scroll — brightness"
                     font.pixelSize: root.s(10)
                     color: root.plugin ? root.plugin.theme.overlay1 : "#7b8275"
                 }

@@ -181,7 +181,7 @@ BarFace {
 
         PluginText {
             visible: root.showPercent && !root.isVertical
-            text: root.anyOn ? root.pct + "%" : "Выкл"
+            text: root.anyOn ? root.pct + "%" : (root.plugin ? root.plugin.t("off", "Off") : "Off")
             font.pixelSize: root.s(12)
             font.bold: true
             color: root.anyOn

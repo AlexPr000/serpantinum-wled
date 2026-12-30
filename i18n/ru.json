@@ -23,6 +23,7 @@
   "on_count": "{pct}% · {on}/{total} вкл",
   "no_lamps": "Лампы не найдены",
   "no_lamps_hint": "Нажми «+» сверху, чтобы добавить IP, или запусти поиск по mDNS.",
+  "no_lamps_widget": "Нет ламп WLED. Добавь IP в панели бара.",
   "no_lamps_added": "Лампы не добавлены",
   "searching": "Ищу лампы WLED в сети…",
   "discover": "Найти в сети",
@@ -36,8 +37,13 @@
   "reset": "Сброс",
   "no_presets": "нет пресетов",
   "remove": "Удалить",
+  "hide": "Скрыть",
+  "restore_hidden": "Показать скрытые ({n})",
+  "sync_all": "На все",
   "ok": "Ок",
   "sleep_prefix": "Сон ",
+  "input_placeholder": "192.168.1.50:Лента",
+  "avahi_missing": "avahi-browse не найден",
   "sec_unit": "{n} сек",
   "min_unit": "{n}м"
 }

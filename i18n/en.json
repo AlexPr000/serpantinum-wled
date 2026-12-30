@@ -23,6 +23,7 @@
   "on_count": "{pct}% · {on}/{total} on",
   "no_lamps": "No WLED lamps found",
   "no_lamps_hint": "Press \"+\" above to add an IP, or run mDNS discovery.",
+  "no_lamps_widget": "No WLED lamps. Add an IP in the bar popup.",
   "no_lamps_added": "No lamps added",
   "searching": "Searching for WLED lamps…",
   "discover": "Find on network",
@@ -36,8 +37,13 @@
   "reset": "Reset",
   "no_presets": "no presets",
   "remove": "Remove",
+  "hide": "Hide",
+  "restore_hidden": "Show hidden ({n})",
+  "sync_all": "Apply to all",
   "ok": "OK",
   "sleep_prefix": "Sleep ",
+  "input_placeholder": "192.168.1.50:Strip",
+  "avahi_missing": "avahi-browse not found",
   "sec_unit": "{n}s",
   "min_unit": "{n}m"
 }

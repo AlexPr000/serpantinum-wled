@@ -65,7 +65,7 @@ SettingsCard {
                 anchors.right: modeDropdown.left
                 anchors.rightMargin: Math.round(12 * root.sf)
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Вид модуля в баре"
+                text: root.plugin ? root.plugin.t("set_bar_mode", "Bar module display") : "Bar module display"
                 font.pixelSize: Math.round(13 * root.sf)
                 elide: Text.ElideRight
             }
@@ -77,7 +77,10 @@ SettingsCard {
                 plugin: root.plugin
                 settingKey: "barDisplayMode"
                 defaultValue: "dots"
-                options: ["Иконка + цветные точки", "Только иконка"]
+                options: [
+                    root.plugin ? root.plugin.t("mode_dots", "Icon + color dots") : "Icon + color dots",
+                    root.plugin ? root.plugin.t("mode_icon", "Icon only") : "Icon only"
+                ]
                 values: ["dots", "icon"]
                 implicitWidth: Math.round(210 * root.sf)
             }
@@ -93,7 +96,7 @@ SettingsCard {
                 anchors.right: pctSwitch.left
                 anchors.rightMargin: Math.round(12 * root.sf)
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Показывать % яркости в баре"
+                text: root.plugin ? root.plugin.t("set_percent", "Show brightness % in the bar") : "Show brightness % in the bar"
                 font.pixelSize: Math.round(13 * root.sf)
                 elide: Text.ElideRight
             }
@@ -118,7 +121,7 @@ SettingsCard {
                 anchors.right: stepDropdown.left
                 anchors.rightMargin: Math.round(12 * root.sf)
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Шаг яркости при скролле"
+                text: root.plugin ? root.plugin.t("set_scroll_step", "Scroll brightness step") : "Scroll brightness step"
                 font.pixelSize: Math.round(13 * root.sf)
                 elide: Text.ElideRight
             }
@@ -146,7 +149,7 @@ SettingsCard {
                 anchors.right: mdnsSwitch.left
                 anchors.rightMargin: Math.round(12 * root.sf)
                 anchors.verticalCenter: parent.verticalCenter
-                text: "Автопоиск WLED по mDNS (_wled._tcp)"
+                text: root.plugin ? root.plugin.t("set_autodiscover", "Auto-discover WLED via mDNS (_wled._tcp)") : "Auto-discover WLED via mDNS (_wled._tcp)"
                 font.pixelSize: Math.round(13 * root.sf)
                 elide: Text.ElideRight
             }

@@ -15,30 +15,53 @@ PluginMain {
     property string lastError: ""
     property int sleepRemainingSec: 0
     property bool sleepPaused: false
-    property string activeScene: ""
     property int masterBri: 100
+    property bool _masterBriTouched: false
 
     // Merged state map keyed by normalized host/ip
-    // Each entry: { ip, name, customName, source: "manual"|"mdns", online, on, bri, lastBri, rgb: [r,g,b], hue, presetId, presets: [{id, name}], presetsLoaded }
+    // Each entry: { ip, name, customName, source: "manual"|"mdns", online, on, bri, lastBri, failCount, rgb: [r,g,b], hue, presetId, presets: [{id, name}], presetsLoaded }
     property var lampMap: ({})
     property var manualOrder: []
     property var discoveredIps: []
+    property var hiddenIps: []
     property var lampIps: []
+    property string _lastManualRaw: ""
     property var _pendingTimers: ({})
     property var _pendingPayloads: ({})
     property var _lastCommandAt: ({})
+
+    function tr(key, fallback) {
+        return plugin ? plugin.t(key, fallback) : fallback;
+    }
+
+    function _loadHiddenIps() {
+        if (!plugin) return [];
+        try {
+            const raw = String(plugin.setting("hiddenIps", "") || "");
+            if (raw === "") return [];
+            const arr = JSON.parse(raw);
+            return Array.isArray(arr) ? arr.map(x => String(x)) : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function _saveHiddenIps(list) {
+        hiddenIps = list;
+        if (plugin) plugin.setSetting("hiddenIps", JSON.stringify(list));
+    }
 
     function _rebuildLampIps() {
         const result = [];
         const seen = {};
         for (const ip of manualOrder) {
-            if (!seen[ip]) {
+            if (!seen[ip] && hiddenIps.indexOf(ip) === -1) {
                 seen[ip] = true;
                 result.push(ip);
             }
         }
         for (const ip of discoveredIps) {
-            if (!seen[ip]) {
+            if (!seen[ip] && hiddenIps.indexOf(ip) === -1) {
                 seen[ip] = true;
                 result.push(ip);
             }
@@ -86,40 +109,51 @@ PluginMain {
         return s;
     }
 
+    function parseEntry(rawEntry) {
+        const trimmed = String(rawEntry || "").trim();
+        if (trimmed === "") return null;
+        // Support "192.168.1.50:Strip", "192.168.1.50:8080:Strip", or "http://192.168.1.50:8080"
+        const cleaned = trimmed.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+        let host = cleaned;
+        let label = "";
+        const firstColon = cleaned.indexOf(":");
+        if (firstColon > 0) {
+            const afterFirst = cleaned.slice(firstColon + 1);
+            if (/^\d+$/.test(afterFirst)) {
+                host = cleaned;
+            } else {
+                const portMatch = afterFirst.match(/^(\d+):(.*)$/);
+                if (portMatch) {
+                    host = cleaned.slice(0, firstColon) + ":" + portMatch[1];
+                    label = portMatch[2].trim();
+                } else {
+                    host = cleaned.slice(0, firstColon).trim();
+                    label = afterFirst.trim();
+                }
+            }
+        }
+        host = normalizeHost(host);
+        if (host === "") return null;
+        return { host: host, label: label };
+    }
+
     function parseManualSetting() {
         const raw = plugin ? String(plugin.setting("lamps", "") || "") : "";
         const parts = raw.split(/[,;\n]+/);
         const order = [];
         const customNames = {};
         for (const part of parts) {
-            const trimmed = part.trim();
-            if (trimmed === "") continue;
-            // Support "192.168.1.50:Лента" or "http://192.168.1.50"
-            let host = trimmed;
-            let label = "";
-            const cleaned = trimmed.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
-            const colonIdx = cleaned.indexOf(":");
-            if (colonIdx > 0) {
-                const after = cleaned.slice(colonIdx + 1);
-                if (!/^\d+$/.test(after)) {
-                    host = cleaned.slice(0, colonIdx).trim();
-                    label = after.trim();
-                } else {
-                    host = cleaned;
-                }
-            } else {
-                host = cleaned;
-            }
-            host = normalizeHost(host);
-            if (host === "") continue;
-            if (order.indexOf(host) === -1) order.push(host);
-            if (label !== "") customNames[host] = label;
+            const entry = parseEntry(part);
+            if (!entry) continue;
+            if (order.indexOf(entry.host) === -1) order.push(entry.host);
+            if (entry.label !== "") customNames[entry.host] = entry.label;
         }
-        return { order, customNames };
+        return { order: order, customNames: customNames, raw: raw };
     }
 
     function syncManualLamps() {
         const parsed = parseManualSetting();
+        _lastManualRaw = parsed.raw;
         manualOrder = parsed.order;
         const next = Object.assign({}, lampMap);
         for (const ip of parsed.order) {
@@ -137,6 +171,7 @@ PluginMain {
         }
         lampMap = next;
         _rebuildLampIps();
+        return parsed.order;
     }
 
     function makeLamp(ip, name, customName, source) {
@@ -149,6 +184,7 @@ PluginMain {
             on: false,
             bri: 0,
             lastBri: 100,
+            failCount: 0,
             rgb: [199, 217, 126],
             hue: 72,
             presetId: -1,
@@ -157,11 +193,12 @@ PluginMain {
         };
     }
 
-    function rgbToHue(r, g, b) {
+    function rgbToHue(r, g, b, fallbackHue) {
         r /= 255; g /= 255; b /= 255;
         const max = Math.max(r, g, b), min = Math.min(r, g, b);
         const d = max - min;
-        if (d === 0) return 0;
+        // Keep previous hue for white/near-neutral colors instead of snapping to red (0)
+        if (d < 0.05) return fallbackHue !== undefined ? fallbackHue : 72;
         let h = 0;
         if (max === r) h = ((g - b) / d) % 6;
         else if (max === g) h = (b - r) / d + 2;
@@ -203,37 +240,52 @@ PluginMain {
         lampMap = next;
     }
 
+    function _markFailure(ip) {
+        const current = lampMap[ip];
+        if (!current) return;
+        const fails = (current.failCount || 0) + 1;
+        // Require 2 consecutive failures before marking offline to avoid flicker on brief Wi-Fi drops
+        updateLamp(ip, { failCount: fails, online: fails >= 2 ? false : current.online });
+    }
+
     function applyStateJson(ip, json) {
         if (!json || typeof json !== "object") return;
         // WLED returns {"success": true} on POST without v:true — ignore non-state payloads
         if (json.on === undefined && json.bri === undefined) return;
         const current = lampMap[ip];
-        const on = json.on !== undefined ? json.on === true : (current ? current.on : false);
+        if (!current) return;
+        const on = json.on !== undefined ? json.on === true : current.on;
         const briPct = json.bri !== undefined
             ? Math.max(0, Math.min(100, Math.round((Number(json.bri) / 255) * 100)))
-            : (current ? current.bri : 0);
-        const lastBri = briPct > 0 ? briPct : (current && current.lastBri > 0 ? current.lastBri : 100);
-        let rgb = current ? current.rgb : [199, 217, 126];
+            : current.bri;
+        const lastBri = briPct > 0 ? briPct : (current.lastBri > 0 ? current.lastBri : 100);
+        let rgb = current.rgb;
         if (Array.isArray(json.seg) && json.seg.length > 0 && Array.isArray(json.seg[0].col) && Array.isArray(json.seg[0].col[0])) {
             const c = json.seg[0].col[0];
             rgb = [Number(c[0]) || 0, Number(c[1]) || 0, Number(c[2]) || 0];
         }
-        const presetId = json.ps !== undefined ? Number(json.ps) : (current ? current.presetId : -1);
+        const presetId = json.ps !== undefined ? Number(json.ps) : current.presetId;
         updateLamp(ip, {
             online: true,
+            failCount: 0,
             on: on,
             bri: briPct,
             lastBri: lastBri,
             rgb: rgb,
-            hue: rgbToHue(rgb[0], rgb[1], rgb[2]),
+            hue: rgbToHue(rgb[0], rgb[1], rgb[2], current.hue),
             presetId: presetId
         });
+        if (!_masterBriTouched && on && briPct > 0) {
+            masterBri = briPct;
+        }
     }
 
     function fetchState(ip) {
-        if (!allowedNetwork || !plugin) return;
+        if (!allowedNetwork || !plugin || !lampMap[ip]) return;
+        if (_pendingTimers[ip] && _pendingTimers[ip].running) return;
         const reqStartedAt = Date.now();
         plugin.fetch("http://" + ip + "/json/state", { timeout: timeoutMs }, (status, text, json) => {
+            if (!lampMap[ip]) return;
             if (status >= 200 && status < 300 && json) {
                 // Skip stale poll responses that started before the user's latest command
                 if ((_lastCommandAt[ip] || 0) > reqStartedAt) return;
@@ -246,13 +298,13 @@ PluginMain {
                     fetchPresets(ip);
                 }
             } else {
-                updateLamp(ip, { online: false });
+                _markFailure(ip);
             }
         });
     }
 
     function fetchInfo(ip) {
-        if (!allowedNetwork || !plugin) return;
+        if (!allowedNetwork || !plugin || !lampMap[ip]) return;
         plugin.fetch("http://" + ip + "/json/info", { timeout: timeoutMs }, (status, text, json) => {
             if (status >= 200 && status < 300 && json && json.name) {
                 const lamp = lampMap[ip];
@@ -264,8 +316,9 @@ PluginMain {
     }
 
     function fetchPresets(ip) {
-        if (!allowedNetwork || !plugin) return;
+        if (!allowedNetwork || !plugin || !lampMap[ip]) return;
         plugin.fetch("http://" + ip + "/presets.json", { timeout: timeoutMs + 1000 }, (status, text, json) => {
+            if (!lampMap[ip]) return;
             if (status >= 200 && status < 300 && json && typeof json === "object") {
                 const list = [];
                 for (const key in json) {
@@ -310,11 +363,13 @@ PluginMain {
             body: JSON.stringify(body),
             timeout: timeoutMs + 500
         }, (status, text, json) => {
+            if (!lampMap[ip]) return;
             if (status >= 200 && status < 300) {
                 if (json && json.state) applyStateJson(ip, json.state);
                 else if (json && (json.on !== undefined || json.bri !== undefined)) applyStateJson(ip, json);
+                else updateLamp(ip, { online: true, failCount: 0 });
             } else {
-                updateLamp(ip, { online: false });
+                _markFailure(ip);
             }
         });
     }
@@ -351,7 +406,7 @@ PluginMain {
     function setSwatchRgb(ip, rgb) {
         const lamp = lampMap[ip];
         const bri = lamp && lamp.bri > 0 ? lamp.bri : (lamp && lamp.lastBri > 0 ? lamp.lastBri : 100);
-        updateLamp(ip, { rgb: rgb, hue: rgbToHue(rgb[0], rgb[1], rgb[2]), on: true, bri: bri, lastBri: bri, presetId: -1 });
+        updateLamp(ip, { rgb: rgb, hue: rgbToHue(rgb[0], rgb[1], rgb[2], lamp ? lamp.hue : 72), on: true, bri: bri, lastBri: bri, presetId: -1 });
         sendState(ip, {
             on: true,
             seg: [{ id: 0, pal: 2, col: [rgb] }]
@@ -363,36 +418,6 @@ PluginMain {
         sendState(ip, { on: true, ps: presetId }, false);
     }
 
-    readonly property var scenes: [
-        { id: "warm",   name: "Тёплый",   rgb: [255, 200, 130], bri: 85 },
-        { id: "cozy",   name: "Уютный",   rgb: [255, 145, 70],  bri: 55 },
-        { id: "sunset", name: "Закат",    rgb: [255, 95, 85],   bri: 65 },
-        { id: "cool",   name: "Холодный", rgb: [210, 232, 255], bri: 95 },
-        { id: "cyber",  name: "Кибер",    rgb: [130, 120, 255], bri: 75 },
-        { id: "night",  name: "Ночь",     rgb: [255, 110, 45],  bri: 15 }
-    ]
-
-    function applySceneAll(sceneId, rgb, bri) {
-        activeScene = sceneId;
-        const clamped = Math.max(1, Math.min(100, Math.round(bri)));
-        const wledBri = Math.max(1, Math.round((clamped / 100) * 255));
-        for (const lamp of lamps) {
-            updateLamp(lamp.ip, {
-                on: true,
-                bri: clamped,
-                lastBri: clamped,
-                rgb: rgb,
-                hue: rgbToHue(rgb[0], rgb[1], rgb[2]),
-                presetId: -1
-            });
-            sendState(lamp.ip, {
-                on: true,
-                bri: wledBri,
-                seg: [{ id: 0, col: [rgb] }]
-            }, false);
-        }
-    }
-
     function setAllColor(rgb, throttle) {
         if (!rgb || rgb.length < 3) return;
         const cleanRgb = [
@@ -401,7 +426,6 @@ PluginMain {
             Math.max(0, Math.min(255, Math.round(rgb[2])))
         ];
         const h = rgbToHue(cleanRgb[0], cleanRgb[1], cleanRgb[2]);
-        activeScene = "";
         for (const lamp of lamps) {
             const bri = lamp.bri > 0 ? lamp.bri : (lamp.lastBri > 0 ? lamp.lastBri : 100);
             updateLamp(lamp.ip, {
@@ -427,6 +451,7 @@ PluginMain {
 
     function setAllBrightness(pct) {
         const clamped = Math.max(1, Math.min(100, Math.round(pct)));
+        _masterBriTouched = true;
         masterBri = clamped;
         const wledBri = Math.max(1, Math.round((clamped / 100) * 255));
         for (const lamp of lamps) {
@@ -438,8 +463,10 @@ PluginMain {
     function syncFromLamp(sourceIp) {
         const src = lampMap[sourceIp];
         if (!src) return;
-        const bri = src.bri > 0 ? src.bri : (src.lastBri > 0 ? src.lastBri : 80);
+        const bri = src.bri > 0 ? src.bri : (src.lastBri > 0 ? src.lastBri : 100);
         const wledBri = Math.max(1, Math.round((bri / 100) * 255));
+        _masterBriTouched = true;
+        masterBri = bri;
         for (const lamp of lamps) {
             if (lamp.ip === sourceIp) continue;
             updateLamp(lamp.ip, {
@@ -453,7 +480,7 @@ PluginMain {
             sendState(lamp.ip, {
                 on: src.on,
                 bri: wledBri,
-                seg: [{ id: 0, col: [src.rgb] }]
+                seg: [{ id: 0, pal: 2, col: [src.rgb] }]
             }, false);
         }
     }
@@ -500,8 +527,8 @@ PluginMain {
         const step = delta > 0 ? scrollStep : -scrollStep;
         const targets = lamps.filter(l => l.online && l.on);
         if (targets.length === 0) return;
-        const nextMaster = Math.max(1, Math.min(100, masterBri + step));
-        masterBri = nextMaster;
+        _masterBriTouched = true;
+        masterBri = Math.max(1, Math.min(100, masterBri + step));
         for (const lamp of targets) {
             const next = Math.max(1, Math.min(100, lamp.bri + step));
             setBrightness(lamp.ip, next);
@@ -509,31 +536,59 @@ PluginMain {
     }
 
     function addManualLamp(rawInput) {
-        const cleaned = String(rawInput || "").trim();
-        if (cleaned === "" || !plugin) return false;
-        const current = String(plugin.setting("lamps", "") || "").trim();
-        const nextSetting = current === "" ? cleaned : current + ", " + cleaned;
-        plugin.setSetting("lamps", nextSetting);
-        syncManualLamps();
-        const parsed = parseManualSetting();
-        const lastIp = parsed.order[parsed.order.length - 1];
-        if (lastIp) {
-            fetchInfo(lastIp);
-            fetchState(lastIp);
-            fetchPresets(lastIp);
+        const entry = parseEntry(rawInput);
+        if (!entry || !plugin) return false;
+        // Unhide if this IP was previously hidden
+        if (hiddenIps.indexOf(entry.host) !== -1) {
+            _saveHiddenIps(hiddenIps.filter(x => x !== entry.host));
         }
+        const raw = String(plugin.setting("lamps", "") || "");
+        const kept = raw.split(/[,;\n]+/).map(s => s.trim()).filter(s => {
+            const parsed = parseEntry(s);
+            return parsed !== null && parsed.host !== entry.host;
+        });
+        kept.push(String(rawInput).trim());
+        plugin.setSetting("lamps", kept.join(", "));
+        syncManualLamps();
+        fetchInfo(entry.host);
+        fetchState(entry.host);
+        fetchPresets(entry.host);
         return true;
     }
 
+    function hideLamp(ip) {
+        if (hiddenIps.indexOf(ip) === -1) {
+            _saveHiddenIps(hiddenIps.concat([ip]));
+        }
+        if (expandedIp === ip) expandedIp = "";
+        _rebuildLampIps();
+    }
+
+    function restoreHiddenLamps() {
+        _saveHiddenIps([]);
+        _rebuildLampIps();
+        refreshAll();
+    }
+
     function removeLamp(ip) {
+        const lamp = lampMap[ip];
+        if (lamp && lamp.source === "mdns") {
+            hideLamp(ip);
+            return;
+        }
         if (!plugin) return;
         const raw = String(plugin.setting("lamps", "") || "");
         const kept = raw.split(/[,;\n]+/).map(s => s.trim()).filter(s => {
-            if (s === "") return false;
-            const host = normalizeHost(s.split(":")[0]);
-            return host !== ip;
+            const parsed = parseEntry(s);
+            return parsed !== null && parsed.host !== ip;
         });
         plugin.setSetting("lamps", kept.join(", "));
+        if (_pendingTimers[ip]) {
+            _pendingTimers[ip].stop();
+            _pendingTimers[ip].destroy();
+            delete _pendingTimers[ip];
+        }
+        delete _pendingPayloads[ip];
         discoveredIps = discoveredIps.filter(x => x !== ip);
         const next = Object.assign({}, lampMap);
         delete next[ip];
@@ -560,7 +615,7 @@ PluginMain {
         plugin.exec(["avahi-browse", "-r", "-p", "-t", "_wled._tcp"], (code, out, err) => {
             discovering = false;
             if (code !== 0) {
-                if (code === -1) lastError = "avahi-browse не найден";
+                if (code === -1) lastError = tr("avahi_missing", "avahi-browse not found");
                 return;
             }
             const lines = String(out || "").split("\n");
@@ -571,8 +626,7 @@ PluginMain {
                 if (!line.startsWith("=")) continue;
                 const cols = line.split(";");
                 if (cols.length < 8) continue;
-                const proto = cols[2];
-                if (proto !== "IPv4") continue;
+                if (cols[2] !== "IPv4") continue;
                 const name = cols[3] || "";
                 const ip = normalizeHost(cols[7]);
                 if (!ip || ip === "") continue;
@@ -585,6 +639,7 @@ PluginMain {
             discoveredIps = found;
             _rebuildLampIps();
             for (const ip of found) {
+                if (hiddenIps.indexOf(ip) !== -1) continue;
                 fetchState(ip);
                 fetchInfo(ip);
                 if (popupShown) fetchPresets(ip);
@@ -651,8 +706,18 @@ PluginMain {
         target: root.plugin
         ignoreUnknownSignals: true
         function onSettingsChanged() {
-            root.syncManualLamps();
-            root.refreshAll();
+            // Only re-poll lamps when the manual lamp list actually changed (avoid HTTP spam on UI setting tweaks)
+            const currentRaw = root.plugin ? String(root.plugin.setting("lamps", "") || "") : "";
+            const nextHidden = root._loadHiddenIps();
+            const hiddenChanged = JSON.stringify(nextHidden) !== JSON.stringify(root.hiddenIps);
+            if (hiddenChanged) {
+                root.hiddenIps = nextHidden;
+                root._rebuildLampIps();
+            }
+            if (currentRaw !== root._lastManualRaw) {
+                root.syncManualLamps();
+                root.refreshAll();
+            }
         }
     }
 
@@ -666,10 +731,22 @@ PluginMain {
     }
 
     Component.onCompleted: {
+        hiddenIps = _loadHiddenIps();
         syncManualLamps();
         if (allowedNetwork) refreshAll();
         if (allowedExec && plugin && plugin.setting("autoDiscover", true) === true) {
             discoverMdns();
         }
+    }
+
+    Component.onDestruction: {
+        for (const ip in _pendingTimers) {
+            if (_pendingTimers[ip]) {
+                _pendingTimers[ip].stop();
+                _pendingTimers[ip].destroy();
+            }
+        }
+        _pendingTimers = ({});
+        _pendingPayloads = ({});
     }
 }
