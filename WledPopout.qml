@@ -5,7 +5,6 @@ import QtQuick.Layouts
 import qs as Shell
 import qs.reusables
 import qs.sdk
-import "components"
 
 PanelWindow {
     id: root
@@ -251,13 +250,12 @@ PanelWindow {
                     Layout.fillWidth: true
                     spacing: root.s(6)
 
-                    WledIcon {
-                        size: Math.round(root.s(15))
-                        on: root.main !== null && root.main.anyOn
+                    PluginIcon {
+                        text: "󰌵"
+                        font.pixelSize: root.s(14)
                         color: root.main && root.main.anyOn
                             ? (root.plugin ? root.plugin.theme.mauve : "#c7d97e")
                             : (root.plugin ? root.plugin.theme.overlay1 : "#737a6e")
-                        Layout.alignment: Qt.AlignVCenter
                     }
 
                     PluginText {

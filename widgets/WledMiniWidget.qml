@@ -152,11 +152,23 @@ Widget {
 
                     Behavior on color { ColorAnimation { duration: 180 } }
 
-                    WledIcon {
+                    PluginIcon {
+                        id: bulb
                         anchors.centerIn: parent
-                        size: Math.round(18 * root.sf)
-                        on: root.isOn
+                        anchors.verticalCenterOffset: -Math.round(0.5 * root.sf)
+                        text: "󰌵"
+                        font.pixelSize: Math.round(17 * root.sf)
                         color: root.isOn ? root.fgPrimary : (root.plugin ? root.plugin.theme.overlay1 : "#737a6e")
+                    }
+
+                    Rectangle {
+                        visible: !root.isOn
+                        anchors.centerIn: bulb
+                        width: Math.round(15 * root.sf)
+                        height: Math.max(1.5, Math.round(1.8 * root.sf))
+                        radius: height / 2
+                        rotation: -45
+                        color: root.plugin ? root.plugin.theme.overlay1 : "#737a6e"
                     }
                 }
 

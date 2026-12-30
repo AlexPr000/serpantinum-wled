@@ -76,13 +76,12 @@ Popup {
                 Layout.fillWidth: true
                 spacing: Math.round(6 * root.sf)
 
-                WledIcon {
-                    size: Math.round(17 * root.sf)
-                    on: root.main !== null && root.main.anyOn
+                PluginIcon {
+                    text: "󰌵"
+                    font.pixelSize: Math.round(15 * root.sf)
                     color: root.main && root.main.anyOn
                         ? (root.plugin ? root.plugin.theme.mauve : "#c7d97e")
                         : (root.plugin ? root.plugin.theme.subtext0 : "#a9b0a1")
-                    Layout.alignment: Qt.AlignVCenter
                 }
 
                 PluginText {

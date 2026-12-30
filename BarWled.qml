@@ -2,7 +2,6 @@ import QtQuick
 import Quickshell
 import qs as Shell
 import qs.sdk
-import "components"
 
 BarFace {
     id: root
@@ -132,10 +131,28 @@ BarFace {
         horizontalItemAlignment: Grid.AlignHCenter
         verticalItemAlignment: Grid.AlignVCenter
 
-        WledIcon {
-            size: Math.round(root.s(16))
-            color: root.iconColor
-            on: root.anyOn
+        Item {
+            width: Math.ceil(bulbIcon.implicitWidth)
+            height: Math.ceil(bulbIcon.implicitHeight)
+
+            PluginIcon {
+                id: bulbIcon
+                anchors.centerIn: parent
+                anchors.verticalCenterOffset: -Math.round(root.s(1))
+                text: "󰌵"
+                font.pixelSize: root.s(15)
+                color: root.iconColor
+            }
+
+            Rectangle {
+                visible: !root.anyOn
+                anchors.centerIn: bulbIcon
+                width: root.s(15)
+                height: Math.max(1.5, root.s(1.8))
+                radius: height / 2
+                rotation: -45
+                color: root.iconColor
+            }
         }
 
         Grid {
