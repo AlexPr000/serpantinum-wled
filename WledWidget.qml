@@ -142,6 +142,23 @@ Widget {
                 }
             }
 
+            // Restore hidden mDNS lamps link when any are hidden
+            PluginText {
+                visible: !root.previewMode && root.main !== null && root.main.hiddenIps.length > 0
+                Layout.alignment: Qt.AlignHCenter
+                text: (root.plugin ? root.plugin.t("restore_hidden", "Show hidden ({n})") : "Show hidden ({n})")
+                    .replace("{n}", String(root.main ? root.main.hiddenIps.length : 0))
+                font.pixelSize: Math.round(10 * root.sf)
+                color: root.plugin ? root.plugin.theme.subtext0 : "#9ca396"
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: !root.editing && !root.previewMode
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: if (root.main) root.main.restoreHiddenLamps()
+                }
+            }
+
             // Sleep timer bar
             SleepTimerBar {
                 Layout.fillWidth: true
