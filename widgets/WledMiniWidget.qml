@@ -14,8 +14,43 @@ Widget {
     readonly property var main: plugin ? plugin.main : null
     readonly property real sf: plugin ? plugin.s(1) : 1
 
-    // Persisted via plugin settings so the chosen lamp survives shell reloads
-    property string targetIp: plugin ? String(plugin.setting("miniTargetIp", "") || "") : ""
+    // Automatically bound by Serpantinum to this desktop widget instance's unique ID
+    property string widgetId: ""
+    property string targetIp: ""
+
+    function _loadTargetMap() {
+        if (!plugin) return {};
+        try {
+            const raw = String(plugin.setting("miniTargets", "") || "");
+            if (raw === "") return {};
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === "object" ? parsed : {};
+        } catch (e) {
+            return {};
+        }
+    }
+
+    function _loadTarget() {
+        if (!plugin || previewMode) return;
+        const map = _loadTargetMap();
+        if (widgetId !== "" && map[widgetId] !== undefined) {
+            targetIp = String(map[widgetId] || "");
+        } else {
+            // Fallback to legacy single key if this instance hasn't been assigned yet
+            targetIp = String(plugin.setting("miniTargetIp", "") || "");
+        }
+    }
+
+    function _saveTarget(ip) {
+        if (!plugin || previewMode) return;
+        if (widgetId === "") {
+            plugin.setSetting("miniTargetIp", ip);
+            return;
+        }
+        const map = _loadTargetMap();
+        map[widgetId] = ip;
+        plugin.setSetting("miniTargets", JSON.stringify(map));
+    }
 
     readonly property var targetLamp: (!previewMode && main && targetIp !== "" && main.lampMap[targetIp])
         ? main.lampMap[targetIp]
@@ -64,22 +99,21 @@ Widget {
     function cycleTarget() {
         if (!main || main.lampIps.length === 0) {
             targetIp = "";
-            if (plugin) plugin.setSetting("miniTargetIp", "");
+            _saveTarget("");
             return;
         }
         const choices = [""].concat(main.lampIps);
         const idx = choices.indexOf(targetIp);
         const next = choices[(idx + 1) % choices.length];
         targetIp = next;
-        if (plugin) plugin.setSetting("miniTargetIp", next);
+        _saveTarget(next);
     }
 
-    onPluginChanged: {
-        if (plugin) targetIp = String(plugin.setting("miniTargetIp", "") || "");
-    }
+    onWidgetIdChanged: _loadTarget()
+    onPluginChanged: _loadTarget()
 
     Component.onCompleted: {
-        if (plugin) targetIp = String(plugin.setting("miniTargetIp", "") || "");
+        _loadTarget();
         if (!previewMode && main) main.faces++;
     }
     Component.onDestruction: {
