@@ -90,19 +90,6 @@
         ]
       },
       {
-        "key": "pollIntervalSec",
-        "type": "select",
-        "label": "@set_poll",
-        "default": "15",
-        "options": [
-          { "value": "5", "label": "5s" },
-          { "value": "10", "label": "10s" },
-          { "value": "15", "label": "15s" },
-          { "value": "30", "label": "30s" },
-          { "value": "60", "label": "60s" }
-        ]
-      },
-      {
         "key": "timeoutMs",
         "type": "select",
         "label": "@set_timeout",

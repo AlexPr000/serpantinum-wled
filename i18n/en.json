@@ -7,7 +7,6 @@
   "mode_icon": "Icon only",
   "set_percent": "Show brightness % in the bar",
   "set_scroll_step": "Scroll brightness step",
-  "set_poll": "Poll interval (sec)",
   "set_timeout": "Request timeout",
   "widget_compact": "Lamp List",
   "widget_mini": "Mini Button",

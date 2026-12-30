@@ -151,11 +151,7 @@ PluginMain {
         const val = plugin ? Number(plugin.setting("scrollStep", "5")) : 5;
         return val > 0 ? val : 5;
     }
-    readonly property int pollIntervalMs: {
-        const base = plugin ? Number(plugin.setting("pollIntervalSec", "15")) : 15;
-        const sec = popupShown ? Math.min(5, base > 0 ? base : 15) : (base > 0 ? base : 15);
-        return Math.max(3000, sec * 1000);
-    }
+    readonly property int pollIntervalMs: popupShown ? 5000 : 15000
 
     function normalizeHost(raw) {
         let s = String(raw || "").trim();
