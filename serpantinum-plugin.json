@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "id": "dofus.wled",
-  "name": "WLED",
+  "name": "@name",
   "version": "0.1.0",
-  "description": "Компактное управление лампами WLED из бара и всплывающей панели",
+  "description": "@description",
   "authors": ["dofus"],
   "license": "MIT",
   "homepage": "https://github.com/AlexPr000/serpantinum-wled",
@@ -11,6 +11,7 @@
   "api": 1,
   "serpantinum": ">=2.8.2",
   "icon": "󰌵",
+  "i18n": "i18n",
   "permissions": ["network", "exec"],
   "programs": [
     { "name": "avahi-browse" }
@@ -18,7 +19,7 @@
   "main": "Main.qml",
   "contributes": {
     "barModules": [
-      { "id": "wled", "name": "WLED", "icon": "󰌵", "face": "BarWled.qml" }
+      { "id": "wled", "name": "@name", "icon": "󰌵", "face": "BarWled.qml" }
     ],
     "popups": [
       { "id": "wled", "file": "WledPopup.qml", "width": 300, "height": 340 }
@@ -26,26 +27,26 @@
     "widgets": [
       {
         "id": "wled",
-        "name": "WLED",
+        "name": "@name",
         "icon": "󰌵",
         "category": "Home",
         "defaultWidth": 290,
         "defaultHeight": 200,
         "defaultVariant": "compact",
         "variants": {
-          "compact": { "label": "Список ламп", "icon": "󰌵", "file": "WledWidget.qml" },
-          "mini": { "label": "Мини-кнопка", "icon": "󰌶", "file": "widgets/WledMiniWidget.qml" },
-          "mood": { "label": "Панель цвета", "icon": "󰏘", "file": "widgets/WledMoodWidget.qml" }
+          "compact": { "label": "@widget_compact", "icon": "󰌵", "file": "WledWidget.qml" },
+          "mini": { "label": "@widget_mini", "icon": "󰌶", "file": "widgets/WledMiniWidget.qml" },
+          "mood": { "label": "@widget_mood", "icon": "󰏘", "file": "widgets/WledMoodWidget.qml" }
         }
       }
     ],
     "menuItems": [
-      { "id": "wled", "name": "WLED", "icon": "󰌵", "action": { "popup": "wled" } }
+      { "id": "wled", "name": "@name", "icon": "󰌵", "action": { "popup": "wled" } }
     ],
     "settingsCards": [
       {
         "id": "wled-bar-settings",
-        "name": "WLED",
+        "name": "@name",
         "page": "bar-modules",
         "file": "BarSettingsCard.qml"
       }
@@ -54,29 +55,29 @@
       {
         "key": "autoDiscover",
         "type": "switch",
-        "label": "Автопоиск WLED по mDNS (_wled._tcp)",
+        "label": "@set_autodiscover",
         "default": true
       },
       {
         "key": "barDisplayMode",
         "type": "select",
-        "label": "Вид модуля в баре",
+        "label": "@set_bar_mode",
         "default": "dots",
         "options": [
-          { "value": "dots", "label": "Иконка + цветные точки" },
-          { "value": "icon", "label": "Только иконка" }
+          { "value": "dots", "label": "@mode_dots" },
+          { "value": "icon", "label": "@mode_icon" }
         ]
       },
       {
         "key": "showPercentInBar",
         "type": "switch",
-        "label": "Показывать % яркости в баре",
+        "label": "@set_percent",
         "default": true
       },
       {
         "key": "scrollStep",
         "type": "select",
-        "label": "Шаг яркости при скролле",
+        "label": "@set_scroll_step",
         "default": "5",
         "options": [
           { "value": "2", "label": "2%" },
@@ -88,26 +89,26 @@
       {
         "key": "pollIntervalSec",
         "type": "select",
-        "label": "Интервал опроса (сек)",
+        "label": "@set_poll",
         "default": "15",
         "options": [
-          { "value": "5", "label": "5 сек" },
-          { "value": "10", "label": "10 сек" },
-          { "value": "15", "label": "15 сек" },
-          { "value": "30", "label": "30 сек" },
-          { "value": "60", "label": "60 сек" }
+          { "value": "5", "label": "5s" },
+          { "value": "10", "label": "10s" },
+          { "value": "15", "label": "15s" },
+          { "value": "30", "label": "30s" },
+          { "value": "60", "label": "60s" }
         ]
       },
       {
         "key": "timeoutMs",
         "type": "select",
-        "label": "Таймаут запроса к лампе",
+        "label": "@set_timeout",
         "default": "1500",
         "options": [
-          { "value": "1000", "label": "1 сек" },
-          { "value": "1500", "label": "1.5 сек" },
-          { "value": "2500", "label": "2.5 сек" },
-          { "value": "4000", "label": "4 сек" }
+          { "value": "1000", "label": "1s" },
+          { "value": "1500", "label": "1.5s" },
+          { "value": "2500", "label": "2.5s" },
+          { "value": "4000", "label": "4s" }
         ]
       }
     ]
