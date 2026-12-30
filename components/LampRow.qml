@@ -10,6 +10,8 @@ Rectangle {
     property string lampIp: ""
     property var lamp: null
     property bool expanded: false
+    property int rowIndex: -1
+    property int rowCount: 0
 
     readonly property real sf: plugin ? plugin.s(1) : 1
     readonly property color accent: plugin ? plugin.theme.mauve : "#c7d97e"
@@ -225,6 +227,121 @@ Rectangle {
                                 if (root.main && root.lamp) root.main.applyPreset(root.lamp.ip, presetChip.modelData.id);
                             }
                         }
+                    }
+                }
+            }
+
+            // Compact rename + reorder row (only visible when expanded)
+            RowLayout {
+                visible: root.main !== null && root.lamp !== null
+                Layout.fillWidth: true
+                spacing: Math.round(5 * root.sf)
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.round(22 * root.sf)
+                    radius: Math.round(6 * root.sf)
+                    color: root.plugin ? Qt.alpha(root.plugin.theme.surface1, 0.85) : "#2d322a"
+                    border.width: renameInput.activeFocus ? 1 : 0
+                    border.color: root.accent
+
+                    TextInput {
+                        id: renameInput
+                        anchors.fill: parent
+                        anchors.leftMargin: Math.round(7 * root.sf)
+                        anchors.rightMargin: Math.round(7 * root.sf)
+                        verticalAlignment: TextInput.AlignVCenter
+                        font.pixelSize: Math.round(11 * root.sf)
+                        color: root.plugin ? root.plugin.theme.text : "#eef1ea"
+                        selectionColor: root.accent
+                        clip: true
+
+                        onAccepted: {
+                            if (root.main && root.lamp) root.main.renameLamp(root.lamp.ip, text);
+                            focus = false;
+                        }
+                        Keys.onEscapePressed: {
+                            text = root.lamp ? root.lamp.name : "";
+                            focus = false;
+                        }
+
+                        Connections {
+                            target: root
+                            function onExpandedChanged() {
+                                if (root.expanded && root.lamp) renameInput.text = root.lamp.name;
+                            }
+                        }
+                        Component.onCompleted: if (root.lamp) text = root.lamp.name
+                    }
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: Math.round(30 * root.sf)
+                    Layout.preferredHeight: Math.round(22 * root.sf)
+                    radius: Math.round(6 * root.sf)
+                    color: root.accent
+
+                    PluginText {
+                        anchors.centerIn: parent
+                        text: root.plugin ? root.plugin.t("save", "Save") : "Save"
+                        font.pixelSize: Math.round(10 * root.sf)
+                        font.bold: true
+                        color: root.plugin ? root.plugin.theme.crust : "#1a1d18"
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (root.main && root.lamp) root.main.renameLamp(root.lamp.ip, renameInput.text);
+                            renameInput.focus = false;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: root.rowCount > 1
+                    Layout.preferredWidth: Math.round(22 * root.sf)
+                    Layout.preferredHeight: Math.round(22 * root.sf)
+                    radius: Math.round(6 * root.sf)
+                    color: root.plugin ? root.plugin.theme.surface1 : "#2d322a"
+                    opacity: root.rowIndex > 0 ? 1.0 : 0.35
+
+                    PluginIcon {
+                        anchors.centerIn: parent
+                        text: "󰁝"
+                        font.pixelSize: Math.round(12 * root.sf)
+                        color: root.plugin ? root.plugin.theme.text : "#eef1ea"
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: root.rowIndex > 0
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: if (root.main && root.lamp) root.main.moveLamp(root.lamp.ip, -1)
+                    }
+                }
+
+                Rectangle {
+                    visible: root.rowCount > 1
+                    Layout.preferredWidth: Math.round(22 * root.sf)
+                    Layout.preferredHeight: Math.round(22 * root.sf)
+                    radius: Math.round(6 * root.sf)
+                    color: root.plugin ? root.plugin.theme.surface1 : "#2d322a"
+                    opacity: root.rowIndex >= 0 && root.rowIndex < root.rowCount - 1 ? 1.0 : 0.35
+
+                    PluginIcon {
+                        anchors.centerIn: parent
+                        text: "󰁅"
+                        font.pixelSize: Math.round(12 * root.sf)
+                        color: root.plugin ? root.plugin.theme.text : "#eef1ea"
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: root.rowIndex >= 0 && root.rowIndex < root.rowCount - 1
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: if (root.main && root.lamp) root.main.moveLamp(root.lamp.ip, 1)
                     }
                 }
             }

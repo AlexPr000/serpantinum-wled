@@ -110,6 +110,7 @@ Widget {
 
                         LampRow {
                             required property var modelData
+                            required property int index
                             width: widgetLampCol.width
                             plugin: root.plugin
                             main: root.previewMode ? null : root.main
@@ -118,6 +119,8 @@ Widget {
                                 ? modelData
                                 : (root.main && root.main.lampMap[String(modelData)] ? root.main.lampMap[String(modelData)] : null)
                             expanded: !root.previewMode && root.main !== null && root.main.expandedIp === String(modelData)
+                            rowIndex: index
+                            rowCount: root.previewMode ? root.previewLamps.length : (root.main ? root.main.lampIps.length : 0)
                         }
                     }
                 }

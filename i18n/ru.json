@@ -44,6 +44,9 @@
   "sleep_prefix": "Сон ",
   "input_placeholder": "192.168.1.50:Лента",
   "avahi_missing": "avahi-browse не найден",
+  "rename_placeholder": "Имя лампы",
+  "save": "Ок",
+  "ws_live": "Live WS",
   "sec_unit": "{n} сек",
   "min_unit": "{n}м"
 }

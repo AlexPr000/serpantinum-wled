@@ -286,12 +286,15 @@ Popup {
 
                         LampRow {
                             required property string modelData
+                            required property int index
                             width: lampListCol.width
                             plugin: root.plugin
                             main: root.main
                             lampIp: modelData
                             lamp: root.main && root.main.lampMap[modelData] ? root.main.lampMap[modelData] : null
                             expanded: root.main !== null && root.main.expandedIp === modelData
+                            rowIndex: index
+                            rowCount: root.main ? root.main.lampIps.length : 0
                         }
                     }
                 }

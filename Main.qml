@@ -1,4 +1,5 @@
 import QtQuick
+import QtWebSockets
 import qs.sdk
 
 PluginMain {
@@ -19,31 +20,40 @@ PluginMain {
     property bool _masterBriTouched: false
 
     // Merged state map keyed by normalized host/ip
-    // Each entry: { ip, name, customName, source: "manual"|"mdns", online, on, bri, lastBri, failCount, rgb: [r,g,b], hue, presetId, presets: [{id, name}], presetsLoaded }
+    // Each entry: { ip, name, infoName, customName, source: "manual"|"mdns", online, wsConnected, on, bri, lastBri, failCount, rgb: [r,g,b], hue, presetId, presets: [{id, name}], presetsLoaded }
     property var lampMap: ({})
     property var manualOrder: []
     property var discoveredIps: []
     property var hiddenIps: []
+    property var lampOrder: []
+    property var customNamesMap: ({})
     property var lampIps: []
     property string _lastManualRaw: ""
     property var _pendingTimers: ({})
     property var _pendingPayloads: ({})
     property var _lastCommandAt: ({})
+    property var _wsSockets: ({})
+    property var _wsRetryAt: ({})
 
     function tr(key, fallback) {
         return plugin ? plugin.t(key, fallback) : fallback;
     }
 
-    function _loadHiddenIps() {
-        if (!plugin) return [];
+    function _loadJsonSetting(key, fallbackVal) {
+        if (!plugin) return fallbackVal;
         try {
-            const raw = String(plugin.setting("hiddenIps", "") || "");
-            if (raw === "") return [];
-            const arr = JSON.parse(raw);
-            return Array.isArray(arr) ? arr.map(x => String(x)) : [];
+            const raw = String(plugin.setting(key, "") || "");
+            if (raw === "") return fallbackVal;
+            const parsed = JSON.parse(raw);
+            return parsed !== null && typeof parsed === "object" ? parsed : fallbackVal;
         } catch (e) {
-            return [];
+            return fallbackVal;
         }
+    }
+
+    function _loadHiddenIps() {
+        const arr = _loadJsonSetting("hiddenIps", []);
+        return Array.isArray(arr) ? arr.map(x => String(x)) : [];
     }
 
     function _saveHiddenIps(list) {
@@ -51,25 +61,68 @@ PluginMain {
         if (plugin) plugin.setSetting("hiddenIps", JSON.stringify(list));
     }
 
+    function _loadLampOrder() {
+        const arr = _loadJsonSetting("lampOrder", []);
+        return Array.isArray(arr) ? arr.map(x => String(x)) : [];
+    }
+
+    function _saveLampOrder(list) {
+        lampOrder = list;
+        if (plugin) plugin.setSetting("lampOrder", JSON.stringify(list));
+    }
+
+    function _loadCustomNames() {
+        const obj = _loadJsonSetting("customNames", {});
+        return Array.isArray(obj) ? ({}) : obj;
+    }
+
+    function _saveCustomNames(obj) {
+        customNamesMap = obj;
+        if (plugin) plugin.setSetting("customNames", JSON.stringify(obj));
+    }
+
+    function _effectiveName(ip, infoName, manualLabel) {
+        if (customNamesMap[ip] && String(customNamesMap[ip]).trim() !== "") return String(customNamesMap[ip]).trim();
+        if (manualLabel && String(manualLabel).trim() !== "") return String(manualLabel).trim();
+        if (infoName && String(infoName).trim() !== "") return String(infoName).trim();
+        return ip;
+    }
+
     function _rebuildLampIps() {
-        const result = [];
+        const available = [];
         const seen = {};
         for (const ip of manualOrder) {
             if (!seen[ip] && hiddenIps.indexOf(ip) === -1) {
                 seen[ip] = true;
-                result.push(ip);
+                available.push(ip);
             }
         }
         for (const ip of discoveredIps) {
             if (!seen[ip] && hiddenIps.indexOf(ip) === -1) {
                 seen[ip] = true;
-                result.push(ip);
+                available.push(ip);
+            }
+        }
+        // Apply explicit user order first, then append newly discovered/added lamps
+        const ordered = [];
+        const placed = {};
+        for (const ip of lampOrder) {
+            if (seen[ip] && !placed[ip]) {
+                placed[ip] = true;
+                ordered.push(ip);
+            }
+        }
+        for (const ip of available) {
+            if (!placed[ip]) {
+                placed[ip] = true;
+                ordered.push(ip);
             }
         }
         // Only reassign when the IP list actually changes so Repeater never destroys active delegates during drag
-        if (result.length !== lampIps.length || result.some((ip, i) => ip !== lampIps[i])) {
-            lampIps = result;
+        if (ordered.length !== lampIps.length || ordered.some((ip, i) => ip !== lampIps[i])) {
+            lampIps = ordered;
         }
+        _syncWebSockets();
     }
 
     readonly property var lamps: {
@@ -82,6 +135,7 @@ PluginMain {
 
     readonly property bool anyOn: lamps.some(l => l.online && l.on)
     readonly property int onlineCount: lamps.filter(l => l.online).length
+    readonly property int wsOnlineCount: lamps.filter(l => l.wsConnected).length
     readonly property int avgBrightness: {
         const active = lamps.filter(l => l.online && l.on);
         if (active.length === 0) return 0;
@@ -141,14 +195,14 @@ PluginMain {
         const raw = plugin ? String(plugin.setting("lamps", "") || "") : "";
         const parts = raw.split(/[,;\n]+/);
         const order = [];
-        const customNames = {};
+        const manualLabels = {};
         for (const part of parts) {
             const entry = parseEntry(part);
             if (!entry) continue;
             if (order.indexOf(entry.host) === -1) order.push(entry.host);
-            if (entry.label !== "") customNames[entry.host] = entry.label;
+            if (entry.label !== "") manualLabels[entry.host] = entry.label;
         }
-        return { order: order, customNames: customNames, raw: raw };
+        return { order: order, manualLabels: manualLabels, raw: raw };
     }
 
     function syncManualLamps() {
@@ -158,15 +212,19 @@ PluginMain {
         const next = Object.assign({}, lampMap);
         for (const ip of parsed.order) {
             const existing = next[ip];
+            const manualLabel = parsed.manualLabels[ip] || "";
             if (existing) {
-                const updated = Object.assign({}, existing, {
+                const infoName = existing.infoName || "";
+                const custom = customNamesMap[ip] ? String(customNamesMap[ip]) : manualLabel;
+                next[ip] = Object.assign({}, existing, {
                     source: "manual",
-                    customName: parsed.customNames[ip] || ""
+                    manualLabel: manualLabel,
+                    customName: custom,
+                    name: _effectiveName(ip, infoName, manualLabel)
                 });
-                if (updated.customName !== "") updated.name = updated.customName;
-                next[ip] = updated;
             } else {
-                next[ip] = makeLamp(ip, parsed.customNames[ip] || ip, parsed.customNames[ip] || "", "manual");
+                const custom = customNamesMap[ip] ? String(customNamesMap[ip]) : manualLabel;
+                next[ip] = makeLamp(ip, _effectiveName(ip, "", manualLabel), "", manualLabel, custom, "manual");
             }
         }
         lampMap = next;
@@ -174,13 +232,16 @@ PluginMain {
         return parsed.order;
     }
 
-    function makeLamp(ip, name, customName, source) {
+    function makeLamp(ip, name, infoName, manualLabel, customName, source) {
         return {
             ip: ip,
             name: name || ip,
+            infoName: infoName || "",
+            manualLabel: manualLabel || "",
             customName: customName || "",
             source: source || "manual",
             online: false,
+            wsConnected: false,
             on: false,
             bri: 0,
             lastBri: 100,
@@ -191,6 +252,74 @@ PluginMain {
             presets: [],
             presetsLoaded: false
         };
+    }
+
+    // --- WebSocket real-time sync with graceful HTTP fallback ---
+
+    function _destroySocket(ip) {
+        const sock = _wsSockets[ip];
+        if (!sock) return;
+        sock.active = false;
+        sock.destroy();
+        delete _wsSockets[ip];
+        if (lampMap[ip] && lampMap[ip].wsConnected) {
+            updateLamp(ip, { wsConnected: false });
+        }
+    }
+
+    function _syncWebSockets() {
+        const shouldRun = watched && allowedNetwork;
+        const activeSet = {};
+        if (shouldRun) {
+            for (const ip of lampIps) activeSet[ip] = true;
+        }
+        // Destroy removed, hidden, or inactive sockets
+        for (const ip in _wsSockets) {
+            if (!activeSet[ip]) _destroySocket(ip);
+        }
+        if (!shouldRun) return;
+        const now = Date.now();
+        for (const ip of lampIps) {
+            const existing = _wsSockets[ip];
+            if (existing) {
+                if (existing.status === WebSocket.Closed || existing.status === WebSocket.Error) {
+                    if (now >= (_wsRetryAt[ip] || 0)) {
+                        existing.active = false;
+                        existing.active = true;
+                    }
+                }
+                continue;
+            }
+            if (now < (_wsRetryAt[ip] || 0)) continue;
+            const sock = wsComp.createObject(root, { targetIp: ip, url: "ws://" + ip + "/ws" });
+            _wsSockets[ip] = sock;
+            sock.active = true;
+        }
+    }
+
+    function _handleWsMessage(ip, rawText) {
+        if (!lampMap[ip]) return;
+        let msg = null;
+        try { msg = JSON.parse(rawText); } catch (e) { return; }
+        if (!msg || typeof msg !== "object") return;
+        if (msg.info && msg.info.name) {
+            const lamp = lampMap[ip];
+            const infoName = String(msg.info.name).trim();
+            if (lamp && infoName !== "" && lamp.infoName !== infoName) {
+                updateLamp(ip, {
+                    infoName: infoName,
+                    name: _effectiveName(ip, infoName, lamp.manualLabel)
+                });
+            }
+        }
+        if (msg.state) {
+            // Skip incoming WS frames older than an active drag throttle
+            if (_pendingTimers[ip] && _pendingTimers[ip].running) return;
+            applyStateJson(ip, msg.state);
+        } else if (msg.on !== undefined || msg.bri !== undefined) {
+            if (_pendingTimers[ip] && _pendingTimers[ip].running) return;
+            applyStateJson(ip, msg);
+        }
     }
 
     function rgbToHue(r, g, b, fallbackHue) {
@@ -250,7 +379,6 @@ PluginMain {
 
     function applyStateJson(ip, json) {
         if (!json || typeof json !== "object") return;
-        // WLED returns {"success": true} on POST without v:true — ignore non-state payloads
         if (json.on === undefined && json.bri === undefined) return;
         const current = lampMap[ip];
         if (!current) return;
@@ -287,13 +415,10 @@ PluginMain {
         plugin.fetch("http://" + ip + "/json/state", { timeout: timeoutMs }, (status, text, json) => {
             if (!lampMap[ip]) return;
             if (status >= 200 && status < 300 && json) {
-                // Skip stale poll responses that started before the user's latest command
                 if ((_lastCommandAt[ip] || 0) > reqStartedAt) return;
                 applyStateJson(ip, json);
                 const lamp = lampMap[ip];
-                if (lamp && lamp.customName === "" && lamp.name === ip) {
-                    fetchInfo(ip);
-                }
+                if (lamp && lamp.infoName === "") fetchInfo(ip);
                 if (lamp && !lamp.presetsLoaded && (popupShown || expandedIp === ip)) {
                     fetchPresets(ip);
                 }
@@ -306,11 +431,14 @@ PluginMain {
     function fetchInfo(ip) {
         if (!allowedNetwork || !plugin || !lampMap[ip]) return;
         plugin.fetch("http://" + ip + "/json/info", { timeout: timeoutMs }, (status, text, json) => {
+            if (!lampMap[ip]) return;
             if (status >= 200 && status < 300 && json && json.name) {
                 const lamp = lampMap[ip];
-                if (lamp && lamp.customName === "") {
-                    updateLamp(ip, { name: String(json.name).trim() || ip });
-                }
+                const infoName = String(json.name).trim();
+                updateLamp(ip, {
+                    infoName: infoName,
+                    name: _effectiveName(ip, infoName, lamp.manualLabel)
+                });
             }
         });
     }
@@ -356,6 +484,16 @@ PluginMain {
 
     function _postState(ip, payload) {
         _lastCommandAt[ip] = Date.now();
+        const sock = _wsSockets[ip];
+        // Fast path: send directly over WebSocket if connected (WLED pushes the confirmed state right back)
+        if (sock && sock.status === WebSocket.Open) {
+            try {
+                sock.sendTextMessage(JSON.stringify(payload));
+                return;
+            } catch (e) {
+                // Fall through to HTTP POST
+            }
+        }
         const body = Object.assign({}, payload, { v: true });
         plugin.fetch("http://" + ip + "/json/state", {
             method: "POST",
@@ -380,12 +518,10 @@ PluginMain {
         const nextOn = !lamp.on;
         const restoredBri = lamp.bri > 0 ? lamp.bri : (lamp.lastBri > 0 ? lamp.lastBri : 100);
         updateLamp(ip, { on: nextOn, bri: nextOn ? restoredBri : lamp.bri, lastBri: restoredBri });
-        // Send only "on" so WLED natively restores its own previous brightness
         sendState(ip, { on: nextOn }, false);
     }
 
     function setBrightness(ip, pct) {
-        // Keep slider within 1..100 so dragging brightness never accidentally powers off the lamp
         const clamped = Math.max(1, Math.min(100, Math.round(pct)));
         updateLamp(ip, { bri: clamped, lastBri: clamped, on: true });
         sendState(ip, { on: true, bri: Math.max(1, Math.round((clamped / 100) * 255)) }, true);
@@ -436,7 +572,6 @@ PluginMain {
                 rgb: cleanRgb,
                 presetId: -1
             });
-            // pal: 2 is WLED's built-in "* Color 1" palette so every lamp displays the chosen color
             sendState(lamp.ip, {
                 on: true,
                 seg: [{ id: 0, pal: 2, col: [cleanRgb] }]
@@ -485,6 +620,36 @@ PluginMain {
         }
     }
 
+    function renameLamp(ip, newName) {
+        const lamp = lampMap[ip];
+        if (!lamp) return;
+        const cleaned = String(newName || "").trim();
+        const nextNames = Object.assign({}, customNamesMap);
+        if (cleaned === "") {
+            delete nextNames[ip];
+        } else {
+            nextNames[ip] = cleaned;
+        }
+        _saveCustomNames(nextNames);
+        updateLamp(ip, {
+            customName: cleaned,
+            name: _effectiveName(ip, lamp.infoName, lamp.manualLabel)
+        });
+    }
+
+    function moveLamp(ip, direction) {
+        const list = lampIps.slice();
+        const idx = list.indexOf(ip);
+        if (idx === -1) return;
+        const targetIdx = idx + direction;
+        if (targetIdx < 0 || targetIdx >= list.length) return;
+        const tmp = list[idx];
+        list[idx] = list[targetIdx];
+        list[targetIdx] = tmp;
+        _saveLampOrder(list);
+        _rebuildLampIps();
+    }
+
     function setSleepTimer(minutes) {
         const sec = Math.max(0, Math.round(Number(minutes) * 60));
         sleepRemainingSec = sec;
@@ -518,7 +683,6 @@ PluginMain {
         for (const lamp of lamps) {
             const restoredBri = lamp.bri > 0 ? lamp.bri : (lamp.lastBri > 0 ? lamp.lastBri : 100);
             updateLamp(lamp.ip, { on: turnOn, bri: turnOn ? restoredBri : lamp.bri, lastBri: restoredBri });
-            // Send only "on" so every lamp preserves its own brightness
             sendState(lamp.ip, { on: turnOn }, false);
         }
     }
@@ -538,7 +702,6 @@ PluginMain {
     function addManualLamp(rawInput) {
         const entry = parseEntry(rawInput);
         if (!entry || !plugin) return false;
-        // Unhide if this IP was previously hidden
         if (hiddenIps.indexOf(entry.host) !== -1) {
             _saveHiddenIps(hiddenIps.filter(x => x !== entry.host));
         }
@@ -549,6 +712,11 @@ PluginMain {
         });
         kept.push(String(rawInput).trim());
         plugin.setSetting("lamps", kept.join(", "));
+        if (entry.label !== "") {
+            const nextNames = Object.assign({}, customNamesMap);
+            nextNames[entry.host] = entry.label;
+            _saveCustomNames(nextNames);
+        }
         syncManualLamps();
         fetchInfo(entry.host);
         fetchState(entry.host);
@@ -583,6 +751,7 @@ PluginMain {
             return parsed !== null && parsed.host !== ip;
         });
         plugin.setSetting("lamps", kept.join(", "));
+        _destroySocket(ip);
         if (_pendingTimers[ip]) {
             _pendingTimers[ip].stop();
             _pendingTimers[ip].destroy();
@@ -601,9 +770,11 @@ PluginMain {
     function refreshAll() {
         syncManualLamps();
         if (!allowedNetwork) return;
+        _syncWebSockets();
         for (const lamp of lamps) {
-            fetchState(lamp.ip);
-            if (popupShown) fetchPresets(lamp.ip);
+            // Skip redundant HTTP state poll when WebSocket is already live & pushing updates
+            if (!lamp.wsConnected) fetchState(lamp.ip);
+            if (popupShown && !lamp.presetsLoaded) fetchPresets(lamp.ip);
         }
     }
 
@@ -622,17 +793,17 @@ PluginMain {
             const found = [];
             const next = Object.assign({}, lampMap);
             for (const line of lines) {
-                // Format: =;iface;IPv4;name;_wled._tcp;local;host;ip;port;txt
                 if (!line.startsWith("=")) continue;
                 const cols = line.split(";");
                 if (cols.length < 8) continue;
                 if (cols[2] !== "IPv4") continue;
-                const name = cols[3] || "";
+                const mdnsName = cols[3] || "";
                 const ip = normalizeHost(cols[7]);
                 if (!ip || ip === "") continue;
                 if (found.indexOf(ip) === -1) found.push(ip);
                 if (!next[ip]) {
-                    next[ip] = makeLamp(ip, name || ip, "", "mdns");
+                    const custom = customNamesMap[ip] ? String(customNamesMap[ip]) : "";
+                    next[ip] = makeLamp(ip, _effectiveName(ip, mdnsName, ""), mdnsName, "", custom, "mdns");
                 }
             }
             lampMap = next;
@@ -640,7 +811,7 @@ PluginMain {
             _rebuildLampIps();
             for (const ip of found) {
                 if (hiddenIps.indexOf(ip) !== -1) continue;
-                fetchState(ip);
+                if (!lampMap[ip].wsConnected) fetchState(ip);
                 fetchInfo(ip);
                 if (popupShown) fetchPresets(ip);
             }
@@ -655,6 +826,34 @@ PluginMain {
         expandedIp = ip;
         const lamp = lampMap[ip];
         if (lamp && !lamp.presetsLoaded) fetchPresets(ip);
+    }
+
+    onWatchedChanged: _syncWebSockets()
+
+    Component {
+        id: wsComp
+
+        WebSocket {
+            id: wsSocket
+            property string targetIp: ""
+            active: false
+
+            onStatusChanged: st => {
+                if (st === WebSocket.Open) {
+                    root._wsRetryAt[targetIp] = 0;
+                    root.updateLamp(targetIp, { wsConnected: true, online: true, failCount: 0 });
+                } else if (st === WebSocket.Closed || st === WebSocket.Error) {
+                    root._wsRetryAt[targetIp] = Date.now() + 5000;
+                    if (root.lampMap[targetIp] && root.lampMap[targetIp].wsConnected) {
+                        root.updateLamp(targetIp, { wsConnected: false });
+                    }
+                }
+            }
+
+            onTextMessageReceived: message => {
+                root._handleWsMessage(targetIp, message);
+            }
+        }
     }
 
     Component {
@@ -706,13 +905,29 @@ PluginMain {
         target: root.plugin
         ignoreUnknownSignals: true
         function onSettingsChanged() {
-            // Only re-poll lamps when the manual lamp list actually changed (avoid HTTP spam on UI setting tweaks)
             const currentRaw = root.plugin ? String(root.plugin.setting("lamps", "") || "") : "";
             const nextHidden = root._loadHiddenIps();
-            const hiddenChanged = JSON.stringify(nextHidden) !== JSON.stringify(root.hiddenIps);
-            if (hiddenChanged) {
+            const nextOrder = root._loadLampOrder();
+            const nextNames = root._loadCustomNames();
+            if (JSON.stringify(nextHidden) !== JSON.stringify(root.hiddenIps)) {
                 root.hiddenIps = nextHidden;
                 root._rebuildLampIps();
+            }
+            if (JSON.stringify(nextOrder) !== JSON.stringify(root.lampOrder)) {
+                root.lampOrder = nextOrder;
+                root._rebuildLampIps();
+            }
+            if (JSON.stringify(nextNames) !== JSON.stringify(root.customNamesMap)) {
+                root.customNamesMap = nextNames;
+                const nextMap = Object.assign({}, root.lampMap);
+                for (const ip in nextMap) {
+                    const entry = nextMap[ip];
+                    nextMap[ip] = Object.assign({}, entry, {
+                        customName: nextNames[ip] ? String(nextNames[ip]) : entry.manualLabel,
+                        name: root._effectiveName(ip, entry.infoName, entry.manualLabel)
+                    });
+                }
+                root.lampMap = nextMap;
             }
             if (currentRaw !== root._lastManualRaw) {
                 root.syncManualLamps();
@@ -732,6 +947,8 @@ PluginMain {
 
     Component.onCompleted: {
         hiddenIps = _loadHiddenIps();
+        lampOrder = _loadLampOrder();
+        customNamesMap = _loadCustomNames();
         syncManualLamps();
         if (allowedNetwork) refreshAll();
         if (allowedExec && plugin && plugin.setting("autoDiscover", true) === true) {
@@ -740,6 +957,7 @@ PluginMain {
     }
 
     Component.onDestruction: {
+        for (const ip in _wsSockets) _destroySocket(ip);
         for (const ip in _pendingTimers) {
             if (_pendingTimers[ip]) {
                 _pendingTimers[ip].stop();

@@ -44,6 +44,9 @@
   "sleep_prefix": "Sleep ",
   "input_placeholder": "192.168.1.50:Strip",
   "avahi_missing": "avahi-browse not found",
+  "rename_placeholder": "Lamp name",
+  "save": "Save",
+  "ws_live": "Live WS",
   "sec_unit": "{n}s",
   "min_unit": "{n}m"
 }

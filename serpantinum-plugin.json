@@ -43,6 +43,9 @@
     "menuItems": [
       { "id": "wled", "name": "@name", "icon": "󰌵", "action": { "popup": "wled" } }
     ],
+    "quickActions": [
+      { "id": "wled", "name": "@name", "icon": "󰌵", "file": "WledQuickAction.qml" }
+    ],
     "settingsCards": [
       {
         "id": "wled-bar-settings",
